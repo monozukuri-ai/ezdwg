@@ -1,7 +1,7 @@
 # ezdwg
 [![PyPI version](https://badge.fury.io/py/ezdwg.svg)](https://badge.fury.io/py/ezdwg)
 
-DWG (R13-R2018 / AC1012-AC1032) reader with a Python API inspired by [ezdxf](https://github.com/mozman/ezdxf).
+DWG (R13-R2018 / AC1012-AC1032, and R11/R12 / AC1009) reader with a Python API inspired by [ezdxf](https://github.com/mozman/ezdxf).
 This project is a **DWG read-focused parser** with growing high-level entity coverage and native **AC1015 / AC1032 writers** for basic entities and nested blocks.
 
 Documentation: https://monozukuri-ai.github.io/ezdwg/
@@ -17,7 +17,8 @@ examples, or the [Rust API reference](https://docs.rs/ezdwg-core).
 
 ## Status
 - High-level API (`ezdwg.read`): **R13 / AC1012** and **R14 / AC1014** (2D entities), **R2000 / AC1015**, **R2004 / AC1018**, **R2007 / AC1021**, **R2010 / AC1024**, **R2013 / AC1027**, **R2018 / AC1032**
-- Raw API (`ezdwg.raw`): the same versions, with the per-type `decode_*` functions and the table, style and placement functions
+- **R11/R12 / AC1009** drawings are rebuilt as AC1015 in a temporary copy and read from it; `Document.conversion` reports what the rebuild changed and left out (see [Reading Files](docs/guide/reading-files.md#r11-and-r12-drawings))
+- Raw API (`ezdwg.raw`): the same versions, with the per-type `decode_*` functions and the table, style and placement functions (for AC1009, pass `Document.decode_path`)
 - High-level entities include **LINE**, **ARC**, **LWPOLYLINE**, **POINT**, **CIRCLE**, **ELLIPSE**, **TEXT**, **MTEXT**, **DIMENSION**, **INSERT/MINSERT**, **HATCH**, and **SPLINE**
 - Raw API exposes the corresponding entity decoders plus low-level POLYLINE/VERTEX helpers
 - Output units/angles: high-level API returns ARC angles in **degrees**

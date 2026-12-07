@@ -55,6 +55,24 @@
   be read is left out.
 
 ### DWG reader
+- AutoCAD R11 and R12 drawings (`AC1009`) are read. Their layout has nothing
+  in common with R13 and later, so `ezdwg.read()` rebuilds such a drawing as
+  AC1015 in a temporary copy and reads the copy: `Document.version` is
+  `AC1009`, `decode_version` is `AC1015` and `decode_path` is the copy, which
+  is removed with the document. The new `Document.conversion` reports what was
+  read, written, changed and left out. Carried over: layers, linetypes, text
+  styles and blocks; LINE, POINT, CIRCLE, ARC, TEXT, SOLID, TRACE, 3DFACE,
+  POLYLINE (2D, 3D and meshes), INSERT with its attributes, ATTDEF and
+  DIMENSION; colors, linetypes, elevation, thickness and extrusion; text in
+  the code page of the drawing. An INSERT array is written as single inserts,
+  a polygon or polyface mesh as 3DFACE entities, and attributes that repeat a
+  tag on one INSERT as texts. These versions do not store the measured value
+  of a DIMENSION; `actual_measurement` is -1 (not computed). Paper space
+  viewports, SHAPE entities, external references, extended entity data and
+  entity handles are not carried over.
+  `raw.convert_pre_r13_dwg(path, output_path)` runs the rebuild on its own;
+  the Rust crate has it as `ezdwg_core::pre_r13`. `AC1006` and older drawings
+  stay unsupported.
 - A HATCH whose flattened boundary is over 262,144 points is read instead of
   dropped. Its boundaries are kept in full; the `points` of the path that went
   over the budget and of the paths after it are empty. Native DWG export

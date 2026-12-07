@@ -16,6 +16,11 @@ Open a DWG file and return a `Document`.
 
 **Raises:** `ValueError` if the DWG version is unsupported.
 
+An R11/R12 drawing (`AC1009`) is rebuilt as AC1015 in a temporary copy and read
+from it: `version` stays `"AC1009"`, `decode_version` is `"AC1015"` and
+`conversion` reports what the rebuild changed and left out. See
+[R11 and R12 Drawings](../guide/reading-files.md#r11-and-r12-drawings).
+
 **Example:**
 
 ```python

@@ -37,6 +37,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+R11 and R12 drawings (`AC1009`) have a different layout. `pre_r13` reads one
+and rebuilds it as AC1015 bytes for the decoder; the report counts what the
+rebuild changed and left out.
+
+```no_run
+use ezdwg_core::core::config::ParseConfig;
+use ezdwg_core::dwg::{decoder::Decoder, file_open::read_file};
+use ezdwg_core::pre_r13;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = read_file("r12.dwg")?;
+    let (converted, report) = pre_r13::convert_to_r2000(&bytes)?;
+    println!("written: {:?}, left out: {:?}", report.written, report.skipped);
+
+    let decoder = Decoder::new(&converted, ParseConfig::default())?;
+    assert_eq!(decoder.version().as_str(), "AC1015");
+    Ok(())
+}
+```
+
 This is a low-level API: `Decoder` exposes sections, object records, header
 variables and class maps. The `entities`, `objects` and `bit` modules provide
 version-specific decoding primitives. The Python `Document` / `Layout` query

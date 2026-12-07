@@ -124,7 +124,7 @@ def import_drawing(
             selected[e.handle] = e
     links = (
         dict(raw.decode_attribute_links(path))
-        if doc.version in {"AC1012", "AC1014", "AC1015"}
+        if (doc.decode_version or doc.version) in {"AC1012", "AC1014", "AC1015"}
         else None
     )
     attribute_order = {}

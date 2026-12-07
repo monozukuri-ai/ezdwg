@@ -1,6 +1,7 @@
 from typing import Any, Literal, overload
 
 def detect_version(path: str) -> str: ...
+def convert_pre_r13_dwg(path: str, output_path: str) -> dict[str, Any]: ...
 def write_ac1015_dwg(
     output_path: str,
     lines: list[tuple[int, float, float, float, float, float, float]],

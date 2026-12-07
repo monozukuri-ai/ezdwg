@@ -28,4 +28,5 @@ include!("bindings/utils.rs");
 include!("bindings/embedded_text.rs");
 include!("bindings/legacy_text.rs");
 include!("bindings/spatial_filters.rs");
+include!("bindings/pre_r13.rs");
 include!("bindings/register.rs");

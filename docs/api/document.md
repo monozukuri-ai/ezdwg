@@ -10,6 +10,7 @@ class Document:
     decode_path: str | None = None
     decode_version: str | None = None
     lineweight_table: Mapping[int, int] | None = None
+    conversion: Mapping[str, Any] | None = None
 ```
 
 A DWG document. Created by [`ezdwg.read()`](core.md#ezdwgread).
@@ -22,6 +23,7 @@ A DWG document. Created by [`ezdwg.read()`](core.md#ezdwgread).
 | `version` | `str` | DWG version code (e.g. `"AC1015"`) |
 | `decode_path` | `str \| None` | Path used for decoding (defaults to `path`) |
 | `decode_version` | `str \| None` | Version used for decoding (defaults to `version`) |
+| `conversion` | `Mapping[str, Any] \| None` | Report of the rebuild an R11/R12 drawing is read through (see [R11 and R12 Drawings](../guide/reading-files.md#r11-and-r12-drawings)); `None` for R13 and later |
 
 ### Methods
 

@@ -1,5 +1,6 @@
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(detect_version, module)?)?;
+    module.add_function(wrap_pyfunction!(convert_pre_r13_dwg, module)?)?;
     module.add_function(wrap_pyfunction!(legacy_text_is_representable, module)?)?;
     module.add_function(wrap_pyfunction!(legacy_text_replace_unrepresentable, module)?)?;
     module.add_function(wrap_pyfunction!(clear_decode_cache, module)?)?;

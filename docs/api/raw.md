@@ -91,6 +91,17 @@ raw.detect_version(path: str) -> str
 
 Detect the DWG version string (e.g. `"AC1015"`).
 
+### convert_pre_r13_dwg
+
+```python
+raw.convert_pre_r13_dwg(path: str, output_path: str) -> dict
+```
+
+Rebuild an R11/R12 drawing (`AC1009`) as an AC1015 drawing at `output_path`
+and return the report `ezdwg.read()` stores in `Document.conversion`
+(see [R11 and R12 Drawings](../guide/reading-files.md#r11-and-r12-drawings)).
+Raises `ValueError` for any other version and for a file that cannot be read.
+
 ### list_section_locators
 
 ```python
