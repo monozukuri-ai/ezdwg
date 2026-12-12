@@ -225,6 +225,25 @@ for entity in doc.paperspace().query():
 
 Files written before R2000 may hold no layout objects; the table is empty then.
 
+#### acis_data
+
+```python
+Document.acis_data() -> dict[int, tuple[str, bytes]]
+```
+
+ACIS data of the `3DSOLID`, `REGION`, `BODY` and surface entities of the
+drawing, by entity handle: `(format, data)` with the format `"sat"` (text) or
+`"sab"` (binary). An entity without readable data has no entry. See
+[`raw.decode_acis_data`](raw.md#decode_acis_data) for the data itself.
+
+```python
+doc = ezdwg.read("solids.dwg")
+acis = doc.acis_data()
+for entity in doc.modelspace().query("3DSOLID REGION BODY *SURFACE"):
+    data_format, data = acis.get(entity.handle, (None, b""))
+    print(entity.dxftype, entity.handle, data_format, len(data))
+```
+
 #### units
 
 ```python

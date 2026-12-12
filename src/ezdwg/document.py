@@ -49,6 +49,13 @@ SUPPORTED_ENTITY_TYPES = (
     "OLE2FRAME",
     "LONG_TRANSACTION",
     "REGION",
+    "SURFACE",
+    "PLANESURFACE",
+    "EXTRUDEDSURFACE",
+    "REVOLVEDSURFACE",
+    "SWEPTSURFACE",
+    "LOFTEDSURFACE",
+    "NURBSURFACE",
     "RAY",
     "XLINE",
     "ARC",
@@ -72,6 +79,18 @@ SUPPORTED_ENTITY_TYPES = (
     "INSERT",
     "MINSERT",
     "DIMENSION",
+)
+
+# Surface entities. Like 3DSOLID, REGION and BODY they consist of ACIS data
+# (``Document.acis_data``); only their handle and common properties are decoded.
+_SURFACE_ENTITY_TYPES = (
+    "SURFACE",
+    "PLANESURFACE",
+    "EXTRUDEDSURFACE",
+    "REVOLVEDSURFACE",
+    "SWEPTSURFACE",
+    "LOFTEDSURFACE",
+    "NURBSURFACE",
 )
 
 TYPE_ALIASES = {
@@ -296,6 +315,22 @@ class Document:
             return None
         mode, owner = placement
         return mode, (owner or None)
+
+    def acis_data(self) -> dict[int, tuple[str, bytes]]:
+        """ACIS data of the 3DSOLID, REGION, BODY and surface entities.
+
+        Maps the handle of an entity to ``(format, data)``. ``format`` is
+        ``"sat"`` for text, returned as stored but with the character
+        substitution of the record undone, or ``"sab"`` for binary data, which
+        R2013 and later keep in the data store section of the drawing.
+        Entities whose data cannot be read are left out.
+
+        The data is read from the file on every call and can be large.
+        """
+        return {
+            int(handle): (str(data_format), bytes(data))
+            for handle, _type_name, data_format, data in raw.decode_acis_data(self.decode_path)
+        }
 
     def plot(self, *args, **kwargs):
         from .render import plot
@@ -2391,6 +2426,12 @@ _SIMPLE_ENTITY_REGISTRY: dict[str, _SimpleEntitySpec] = {
         build_dxf=lambda handle, name_map: (handle, {"name": name_map.get(handle)}),
     ),
 }
+for _surface_type in _SURFACE_ENTITY_TYPES:
+    _SIMPLE_ENTITY_REGISTRY[_surface_type] = _SimpleEntitySpec(
+        rows_fn=lambda p, _type=_surface_type: _entity_handles_by_type_name(p, _type),
+        build_dxf=lambda handle, _ctx: (int(handle), {}),
+    )
+del _surface_type
 
 
 def _decode_mtext_plain_text(value: str) -> str:

@@ -99,3 +99,4 @@ The following entity types are supported by the high-level API:
 | `REGION` | Region |
 | `3DSOLID` | 3D solid |
 | `BODY` | ACIS body |
+| `SURFACE`, `PLANESURFACE`, `EXTRUDEDSURFACE`, `REVOLVEDSURFACE`, `SWEPTSURFACE`, `LOFTEDSURFACE`, `NURBSURFACE` | Surfaces; like the three types above their shape is ACIS data ([`Document.acis_data()`](document.md#acis_data)) |

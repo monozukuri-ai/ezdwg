@@ -1,3 +1,4 @@
+pub mod acds;
 pub mod decoder;
 pub mod file_open;
 pub mod header;

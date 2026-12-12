@@ -81,6 +81,49 @@ report unsupported xref semantics through the existing `losses` field.
 The xref/overlay count-layout fix has constructed-record coverage; the public
 sample corpus contains no external-reference drawing.
 
+### decode_acis_data
+
+```python
+raw.decode_acis_data(path: str, limit: int | None = None) -> list[tuple[int, str, str, bytes]]
+```
+
+ACIS data of the entities that consist of it: `3DSOLID`, `REGION`, `BODY` and
+the surface entities (`SURFACE`, `PLANESURFACE`, `EXTRUDEDSURFACE`,
+`REVOLVEDSURFACE`, `SWEPTSURFACE`, `LOFTEDSURFACE`, `NURBSURFACE`).
+
+**Returns:** `(handle, type_name, format, data)` per entity, in object order.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `handle` | `int` | Handle of the entity |
+| `type_name` | `str` | Entity type |
+| `format` | `str` | `"sat"` for text, `"sab"` for binary data |
+| `data` | `bytes` | The data as stored |
+
+Where the data is depends on the drawing:
+
+| Drawing | Data | Place |
+|---------|------|-------|
+| R13 to R2000 | text | in the entity record, behind a character substitution that is undone here |
+| R2004 to R2010 | binary (AutoCAD); text when the record says so | in the entity record |
+| R2013 and later | binary | in the data store section `AcDb:AcDsPrototype_1b`, by entity handle |
+
+Text starts with the header line of the save version, for example
+`400 112 1 0`, and keeps the line ends of the record. Binary data starts with
+`ACIS BinaryFile` or `ASM BinaryFile4` and runs to its end record. The data
+store can keep records of earlier saves; the record its index lists for the
+handle is returned. An entity without data, and one whose data cannot be read,
+is left out.
+
+ezdwg does not interpret the data. Pass it to an ACIS reader to get the shape.
+
+```python
+from ezdwg import raw
+
+for handle, type_name, data_format, data in raw.decode_acis_data("solids.dwg"):
+    print(hex(handle), type_name, data_format, len(data))
+```
+
 ## File Inspection
 
 ### detect_version

@@ -21,6 +21,7 @@ examples, or the [Rust API reference](https://docs.rs/ezdwg-core).
 - Raw API (`ezdwg.raw`): the same versions, with the per-type `decode_*` functions and the table, style and placement functions (for AC1009, pass `Document.decode_path`)
 - High-level entities include **LINE**, **ARC**, **LWPOLYLINE**, **POINT**, **CIRCLE**, **ELLIPSE**, **TEXT**, **MTEXT**, **DIMENSION**, **INSERT/MINSERT**, **HATCH**, and **SPLINE**
 - Raw API exposes the corresponding entity decoders plus low-level POLYLINE/VERTEX helpers
+- The ACIS data of **3DSOLID**, **REGION**, **BODY** and surface entities is returned as stored (`Document.acis_data()`); ezdwg does not interpret it
 - Output units/angles: high-level API returns ARC angles in **degrees**
 
 ## Install

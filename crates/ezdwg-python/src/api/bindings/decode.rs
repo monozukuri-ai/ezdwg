@@ -4798,6 +4798,129 @@ pub fn decode_body_entities(path: &str, limit: Option<usize>) -> PyResult<Vec<Bo
     Ok(result)
 }
 
+/// ACIS data of the 3DSOLID, REGION, BODY and surface entities: `(handle,
+/// type name, "sat" or "sab", data)`.
+///
+/// Text (SAT) is returned with the character substitution of the record
+/// undone. Binary data (SAB) is taken from the record or, for R2013 and later,
+/// from the data store section. Entities whose data cannot be read are left
+/// out.
+#[pyfunction(signature = (path, limit=None))]
+pub fn decode_acis_data(
+    py: Python<'_>,
+    path: &str,
+    limit: Option<usize>,
+) -> PyResult<Vec<AcisDataRow>> {
+    let shared = decoded_file(path)?;
+    let decoder = shared.decoder()?;
+    let best_effort = shared.best_effort;
+    let dynamic_types = &shared.dynamic_types;
+    let index = &shared.index;
+    // Read on first use: only drawings that keep ACIS data there need it.
+    let mut data_store: Option<HashMap<u64, Vec<u8>>> = None;
+    let mut result = Vec::new();
+    for obj in decoder
+        .matching_objects(index, best_effort, |candidate_type| {
+            modeler_geometry_type_name(candidate_type, dynamic_types).is_some()
+        })
+        .iter()
+    {
+        let Some((record, header)) = parse_record_and_header(&decoder, obj.offset, best_effort)?
+        else {
+            continue;
+        };
+        let Some(type_name) = modeler_geometry_type_name(header.type_code, dynamic_types) else {
+            continue;
+        };
+        let mut reader = record.bit_reader();
+        if let Err(err) = skip_object_type_prefix(&mut reader, decoder.version()) {
+            if best_effort {
+                continue;
+            }
+            return Err(to_py_err(err));
+        }
+        let (inline, in_data_store) = match decode_modeler_geometry_for_version(
+            &mut reader,
+            decoder.version(),
+            &header,
+            obj.handle.0,
+        ) {
+            Ok(entity) => (entity.acis, entity.has_ds_binary_data),
+            Err(_err) if best_effort => (None, false),
+            Err(err) => return Err(to_py_err(err)),
+        };
+        let mut stored = || {
+            data_store
+                .get_or_insert_with(|| load_data_store_acis(&decoder))
+                .remove(&obj.handle.0)
+                .map(|data| entities::AcisData {
+                    format: entities::AcisFormat::Sab,
+                    data,
+                })
+        };
+        // The common entity data says where the data is; the other place is
+        // the fallback.
+        let acis = if in_data_store {
+            stored().or(inline)
+        } else {
+            inline.or_else(stored)
+        };
+        let Some(acis) = acis else {
+            continue;
+        };
+        result.push((
+            obj.handle.0,
+            type_name.to_string(),
+            acis.format.as_str().to_string(),
+            pyo3::types::PyBytes::new_bound(py, &acis.data).unbind(),
+        ));
+        if let Some(limit) = limit {
+            if result.len() >= limit {
+                break;
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// DXF name of an entity type that consists of ACIS data: the three built-in
+/// types and the surface classes.
+fn modeler_geometry_type_name(
+    type_code: u16,
+    dynamic_types: &HashMap<u16, String>,
+) -> Option<&'static str> {
+    match type_code {
+        0x25 => Some("REGION"),
+        0x26 => Some("3DSOLID"),
+        0x27 => Some("BODY"),
+        _ => {
+            let name = dynamic_types.get(&type_code)?;
+            entities::MODELER_GEOMETRY_TYPES
+                .into_iter()
+                .find(|known| name.eq_ignore_ascii_case(known))
+        }
+    }
+}
+
+/// ACIS data of the data store section by entity handle; empty when the
+/// drawing has no such section or it cannot be read.
+fn load_data_store_acis(decoder: &FileDecoder<'_>) -> HashMap<u64, Vec<u8>> {
+    let Ok(directory) = decoder.section_directory() else {
+        return HashMap::new();
+    };
+    let Some(index) = directory
+        .records
+        .iter()
+        .position(|record| record.name.as_deref() == Some(crate::dwg::acds::DATA_STORE_SECTION))
+    else {
+        return HashMap::new();
+    };
+    match decoder.load_section_by_index(&directory, index) {
+        Ok(section) => crate::dwg::acds::acis_data_by_handle(section.data.as_ref()),
+        Err(_) => HashMap::new(),
+    }
+}
+
 #[pyfunction(signature = (path, limit=None))]
 pub fn decode_ray_entities(path: &str, limit: Option<usize>) -> PyResult<Vec<RayEntityRow>> {
     collect_entity_rows(path, limit, 0x28, "RAY", decode_ray_for_version, |entity| {
@@ -5918,6 +6041,16 @@ impl_version_dispatch! {
     r2013: entities::decode_3dsolid_r2013;
     r2007: entities::decode_3dsolid_r2007;
     default: entities::decode_3dsolid;
+}
+
+impl_version_dispatch! {
+    with_r14;
+    fn decode_modeler_geometry_for_version -> entities::ModelerGeometryEntity;
+    r14: entities::decode_modeler_geometry_r14;
+    r2010: entities::decode_modeler_geometry_r2010;
+    r2013: entities::decode_modeler_geometry_r2013;
+    r2007: entities::decode_modeler_geometry_r2007;
+    default: entities::decode_modeler_geometry;
 }
 
 impl_version_dispatch! {

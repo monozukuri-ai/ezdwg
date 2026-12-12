@@ -55,6 +55,24 @@
   be read is left out.
 
 ### DWG reader
+- The ACIS data of 3DSOLID, REGION, BODY and surface entities is read.
+  `raw.decode_acis_data(path)` returns `(handle, type name, format, data)`
+  rows and `Document.acis_data()` the same data by entity handle. The format
+  is `"sat"` for text, with the character substitution of the record undone,
+  and `"sab"` for binary data; AutoCAD writes text up to R2000 and binary data
+  from R2004 on. In R2013 and later drawings the data is taken from the data
+  store section (`AcDb:AcDsPrototype_1b`), following its index so that a
+  record left over from an earlier save is not returned. The data is returned
+  as stored: reading the shape out of it is left to an ACIS reader. The Rust
+  crate has `entities::decode_inline_acis` and
+  `dwg::acds::acis_data_by_handle`.
+- Surface entities (`SURFACE`, `PLANESURFACE`, `EXTRUDEDSURFACE`,
+  `REVOLVEDSURFACE`, `SWEPTSURFACE`, `LOFTEDSURFACE` and `NURBSURFACE`) are
+  returned by `query()` with their handle, layer, color and linetype. They
+  were not listed. `to_dxf` and `to_dwg` report them as before.
+- A section of an R2004 or later drawing whose pages do not follow each other
+  is assembled with the gaps its section map states. The data store section
+  of such a drawing was read with its pages moved together.
 - AutoCAD R11 and R12 drawings (`AC1009`) are read. Their layout has nothing
   in common with R13 and later, so `ezdwg.read()` rebuilds such a drawing as
   AC1015 in a temporary copy and reads the copy: `Document.version` is

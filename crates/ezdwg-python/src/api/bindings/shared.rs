@@ -270,6 +270,7 @@ type LongTransactionEntityRow = (
 type RegionEntityRow = (u64, Vec<u64>);
 type Solid3dEntityRow = (u64, Vec<u64>);
 type BodyEntityRow = (u64, Vec<u64>);
+type AcisDataRow = (u64, String, String, Py<pyo3::types::PyBytes>);
 type RayEntityRow = (u64, Point3, Point3);
 type ImageEntityRow = (
     u64,

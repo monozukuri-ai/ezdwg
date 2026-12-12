@@ -61,6 +61,8 @@ struct SectionEntry {
 #[derive(Debug, Clone)]
 struct SectionPageInfo {
     page_id: u32,
+    /// Where the data of the page starts in the data of the section.
+    start_offset: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -873,8 +875,11 @@ fn parse_section_map_data(data: &[u8]) -> Result<Vec<SectionEntry>> {
         for _ in 0..page_count {
             let page_id = reader.read_u32_le()?;
             let _data_size = reader.read_u32_le()?;
-            let _start_offset = reader.read_u64_le()?;
-            pages.push(SectionPageInfo { page_id });
+            let start_offset = reader.read_u64_le()?;
+            pages.push(SectionPageInfo {
+                page_id,
+                start_offset,
+            });
         }
 
         sections.push(SectionEntry {
@@ -902,8 +907,10 @@ fn load_section_data(
         ));
     }
     let page_size = section.max_decompressed_size as usize;
-    let total_size = page_size
-        .checked_mul(section.pages.len())
+    let page_starts = section_page_starts(section, page_size, config.max_section_bytes)?;
+    let total_size = page_starts
+        .last()
+        .map_or(Some(0), |start| start.checked_add(page_size))
         .ok_or_else(|| DwgError::new(ErrorKind::Format, "section size overflow"))?;
     if total_size as u64 > config.max_section_bytes {
         return Err(DwgError::new(
@@ -956,9 +963,7 @@ fn load_section_data(
             data.to_vec()
         };
 
-        let start = page_idx
-            .checked_mul(section.max_decompressed_size as usize)
-            .ok_or_else(|| DwgError::new(ErrorKind::Format, "section page offset overflow"))?;
+        let start = page_starts[page_idx];
         if start >= output.len() {
             continue;
         }
@@ -967,6 +972,43 @@ fn load_section_data(
     }
 
     Ok(output)
+}
+
+/// Where each page of a section starts in the data of the section.
+///
+/// The section map states the start of every page. Pages usually follow each
+/// other, one page size apart, but a section with unused ranges (the data
+/// store `AcDb:AcDsPrototype_1b`) has no pages for those ranges: the data
+/// between two pages is then zero. Starts that do not increase from page to
+/// page, or that put the end of the section beyond `max_section_bytes`, are
+/// not trusted, and the pages are taken to follow each other.
+fn section_page_starts(
+    section: &SectionEntry,
+    page_size: usize,
+    max_section_bytes: u64,
+) -> Result<Vec<usize>> {
+    let stated: Option<Vec<usize>> = section
+        .pages
+        .iter()
+        .map(|page| usize::try_from(page.start_offset).ok())
+        .collect();
+    if let Some(stated) = stated {
+        let increasing = stated.windows(2).all(|pair| pair[0] < pair[1]);
+        let end = stated
+            .last()
+            .map_or(Some(0), |start| start.checked_add(page_size));
+        let within_limit = end.is_some_and(|end| end as u64 <= max_section_bytes);
+        if increasing && within_limit {
+            return Ok(stated);
+        }
+    }
+    (0..section.pages.len())
+        .map(|index| {
+            index
+                .checked_mul(page_size)
+                .ok_or_else(|| DwgError::new(ErrorKind::Format, "section page offset overflow"))
+        })
+        .collect()
 }
 
 fn decrypt_data_section_header(bytes: &[u8], offset: u64) -> Result<[u8; 32]> {
@@ -1996,6 +2038,103 @@ mod tests {
         let err = parse_section_map_data(&data[..data.len() - 1]).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Format);
         assert_eq!(err.message, "page count exceeds remaining section map data");
+    }
+
+    fn section_with_pages(starts: &[u64], page_size: u32) -> SectionEntry {
+        SectionEntry {
+            size: 0,
+            max_decompressed_size: page_size,
+            compressed: 1,
+            encrypted: 0,
+            name: "AcDb:AcDsPrototype_1b".to_string(),
+            pages: starts
+                .iter()
+                .enumerate()
+                .map(|(index, &start_offset)| SectionPageInfo {
+                    page_id: index as u32 + 1,
+                    start_offset,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn pages_start_where_the_section_map_states() {
+        let limit = ParseConfig::default().max_section_bytes;
+        let starts = |stated: &[u64]| {
+            section_page_starts(&section_with_pages(stated, 0x7400), 0x7400, limit).unwrap()
+        };
+        assert_eq!(starts(&[0, 0x7400, 0xE800]), vec![0, 0x7400, 0xE800]);
+        // A section with unused ranges has no pages for them.
+        assert_eq!(starts(&[0, 0x7400, 0x1_D000]), vec![0, 0x7400, 0x1_D000]);
+        assert_eq!(starts(&[0xE800]), vec![0xE800]);
+        assert!(starts(&[]).is_empty());
+        // Starts that do not increase are not trusted: the pages follow each
+        // other.
+        assert_eq!(starts(&[0, 0, 0]), vec![0, 0x7400, 0xE800]);
+        assert_eq!(starts(&[0x7400, 0]), vec![0, 0x7400]);
+        // Neither are starts beyond the section size limit.
+        assert_eq!(starts(&[0, limit]), vec![0, 0x7400]);
+        assert_eq!(starts(&[0, u64::MAX]), vec![0, 0x7400]);
+    }
+
+    #[test]
+    fn section_data_keeps_the_ranges_without_pages() {
+        // Two pages of 64 bytes; the second one starts at the fourth page
+        // size, so the section has two page sizes without a page in between.
+        const PAGE_SIZE: u32 = 64;
+        let section = section_with_pages(&[0, 3 * u64::from(PAGE_SIZE)], PAGE_SIZE);
+        let mut bytes = vec![0u8; 0x100];
+        let mut page_map = HashMap::new();
+        for (index, fill) in [0xA1_u8, 0xB2].into_iter().enumerate() {
+            let address = bytes.len() as u64;
+            let mut header = [0u8; 32];
+            header[..4].copy_from_slice(&DATA_SECTION_MAGIC.to_le_bytes());
+            header[8..12].copy_from_slice(&PAGE_SIZE.to_le_bytes());
+            header[12..16].copy_from_slice(&PAGE_SIZE.to_le_bytes());
+            // The header is stored masked; masking is its own inverse.
+            let stored = decrypt_data_section_header(&header, address).unwrap();
+            bytes.extend_from_slice(&stored);
+            bytes.resize(bytes.len() + PAGE_SIZE as usize, fill);
+            let id = index as i32 + 1;
+            page_map.insert(id as u32, PageMapEntry { id, address });
+        }
+
+        let data = load_section_data(&bytes, &section, &page_map, &ParseConfig::default()).unwrap();
+
+        let page = PAGE_SIZE as usize;
+        assert_eq!(data.len(), 4 * page);
+        assert!(data[..page].iter().all(|&byte| byte == 0xA1));
+        assert!(data[page..3 * page].iter().all(|&byte| byte == 0));
+        assert!(data[3 * page..].iter().all(|&byte| byte == 0xB2));
+    }
+
+    #[test]
+    fn data_store_of_the_samples_holds_the_acis_data_by_handle() {
+        for sample in [
+            "test_dwg/acadsharp/sample_AC1027.dwg",
+            "test_dwg/acadsharp/sample_AC1032.dwg",
+        ] {
+            let bytes = std::fs::read(fixture_path(sample)).expect("sample file");
+            let config = ParseConfig::default();
+            let directory = parse_section_directory(&bytes, &config).expect("directory");
+            let index = directory
+                .records
+                .iter()
+                .position(|record| {
+                    record.name.as_deref() == Some(crate::dwg::acds::DATA_STORE_SECTION)
+                })
+                .expect("data store section");
+            let section =
+                load_section_by_index(&bytes, &directory, index, &config).expect("section");
+            let acis = crate::dwg::acds::acis_data_by_handle(section.data.as_ref());
+            let mut found: Vec<(u64, usize)> = acis
+                .iter()
+                .map(|(handle, data)| (*handle, data.len()))
+                .collect();
+            found.sort_unstable();
+            assert_eq!(found, vec![(0xD65, 7779), (0xD69, 2876), (0xD6A, 7489)]);
+        }
     }
 
     #[test]

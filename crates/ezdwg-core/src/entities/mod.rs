@@ -19,6 +19,7 @@ pub mod lwpolyline;
 pub mod minsert;
 pub mod mleader;
 pub mod mline;
+pub mod modeler_geometry;
 pub mod mtext;
 pub mod oleframe;
 pub mod point;
@@ -121,6 +122,11 @@ pub use mleader::{
 pub use mline::{
     decode_mline, decode_mline_r14, decode_mline_r2007, decode_mline_r2010, decode_mline_r2013,
     MLineEntity, MLineVertex,
+};
+pub use modeler_geometry::{
+    decode_inline_acis, decode_modeler_geometry, decode_modeler_geometry_r14,
+    decode_modeler_geometry_r2007, decode_modeler_geometry_r2010, decode_modeler_geometry_r2013,
+    AcisData, AcisFormat, ModelerGeometryEntity, MODELER_GEOMETRY_TYPES,
 };
 pub use mtext::{
     decode_mtext, decode_mtext_exact, decode_mtext_r14, decode_mtext_r2004, decode_mtext_r2007,

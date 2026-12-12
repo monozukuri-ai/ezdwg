@@ -159,6 +159,7 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(decode_region_entities, module)?)?;
     module.add_function(wrap_pyfunction!(decode_3dsolid_entities, module)?)?;
     module.add_function(wrap_pyfunction!(decode_body_entities, module)?)?;
+    module.add_function(wrap_pyfunction!(decode_acis_data, module)?)?;
     module.add_function(wrap_pyfunction!(decode_ray_entities, module)?)?;
     module.add_function(wrap_pyfunction!(decode_image_entities, module)?)?;
     module.add_function(wrap_pyfunction!(decode_wipeout_entities, module)?)?;
