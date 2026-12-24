@@ -42,6 +42,15 @@ TYPE_CODES = {
     "radius": 4,
     "diameter": 3,
 }
+DEFINITION_POINTS = {
+    "linear": ("defpoint", "defpoint2", "defpoint3"),
+    "aligned": ("defpoint", "defpoint2", "defpoint3"),
+    "angular": ("defpoint", "defpoint2", "defpoint3", "defpoint4"),
+    "angular2ln": ("defpoint", "defpoint2", "defpoint3", "defpoint4", "defpoint5"),
+    "radius": ("defpoint", "defpoint4"),
+    "diameter": ("defpoint", "defpoint4"),
+    "ordinate": ("defpoint", "defpoint2", "defpoint3"),
+}
 
 #: Standard DIMSTYLE values written by the AC1015 writer (see database.rs).
 STYLE = {
@@ -101,16 +110,7 @@ def kind_of(value: Any) -> str:
 def dimension_error(d: dict[str, Any], number, point) -> None:
     """Raise ValueError for an invalid editable DIMENSION dictionary."""
     kind = kind_of(d.get("dimtype", "linear"))
-    needed = {
-        "linear": ("defpoint", "defpoint2", "defpoint3"),
-        "aligned": ("defpoint", "defpoint2", "defpoint3"),
-        "angular": ("defpoint", "defpoint2", "defpoint3", "defpoint4"),
-        "angular2ln": ("defpoint", "defpoint2", "defpoint3", "defpoint4", "defpoint5"),
-        "radius": ("defpoint", "defpoint4"),
-        "diameter": ("defpoint", "defpoint4"),
-        "ordinate": ("defpoint", "defpoint2", "defpoint3"),
-    }[kind]
-    for key in needed:
+    for key in DEFINITION_POINTS[kind]:
         if key not in d:
             raise ValueError(f"{kind} dimension requires {key}")
         point(d[key])

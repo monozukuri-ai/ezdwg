@@ -595,7 +595,7 @@ class Layout:
     def _placement_filter(self) -> Callable[[int], bool] | None:
         """Return the membership predicate for this layout (None = accept all)."""
         space = self.name.upper()
-        if space not in {"MODELSPACE", "PAPERSPACE"}:
+        if space not in {"MODELSPACE", "PAPERSPACE", "LAYOUTS"}:
             return None
         placements = _entity_placement_map(self.doc.decode_path)
         if not placements:
@@ -611,7 +611,9 @@ class Layout:
             for handle, name in header_names.items()
             if name.strip().upper().startswith("*PAPER_SPACE")
         }
-        want_model = space == "MODELSPACE"
+        # DXF export can select both spaces without selecting block definitions.
+        want_model = space != "PAPERSPACE"
+        want_paper = space != "MODELSPACE"
 
         def accepts(handle: int) -> bool:
             seen = set()
@@ -624,12 +626,12 @@ class Layout:
                 if mode == 2:
                     return want_model
                 if mode == 1:
-                    return not want_model
+                    return want_paper
                 if mode == 0 and owner:
                     if owner in modelspace_owners:
                         return want_model
                     if owner in paperspace_owners:
-                        return not want_model
+                        return want_paper
                     if owner in header_names:
                         return False
                     if owner in placements:

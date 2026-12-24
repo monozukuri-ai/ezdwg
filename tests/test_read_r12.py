@@ -309,6 +309,7 @@ def test_r12_to_dxf(tmp_path: Path) -> None:
     assert result.written_entities > 0
     written = ezdxf.readfile(str(out))
     assert {block.name for block in written.blocks if not block.name.startswith("*")} >= {"B1", "B2"}
+    assert tuple(written.blocks["B1"].block.dxf.base_point) == (1, 2, 0)
     assert len(written.modelspace().query("INSERT")) == 11
     angle = [insert.dxf.rotation for insert in written.modelspace().query("INSERT")][1]
     assert math.isclose(angle, 45.0)

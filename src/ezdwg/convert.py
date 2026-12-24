@@ -20,6 +20,7 @@ from .document import (
     Layout,
     SUPPORTED_ENTITY_TYPES,
     TYPE_ALIASES,
+    _block_header_name_map,
     _block_header_name_rows,
     _entity_placement_map,
     _present_supported_types,
@@ -3344,7 +3345,10 @@ def _insert_attributes_by_owner(
     include_styles: bool = True,
 ) -> dict[int, list[Entity]]:
     try:
-        attrib_entities = list(layout.query("ATTRIB", include_styles=include_styles))
+        # Nested INSERTs can own attributes outside the selected source layouts.
+        attrib_entities = list(
+            layout.doc.entities().query("ATTRIB", include_styles=include_styles)
+        )
     except Exception:
         return {}
     if not attrib_entities:
@@ -3407,15 +3411,12 @@ def _require_ezdxf():
 
 
 def _resolve_layout(source: str | Document | Layout) -> tuple[str, Layout]:
-    # The exporter rebuilds block definitions from owner handles itself, so it
-    # needs every entity in the file (model space, paper space and block
-    # contents); an explicit Layout is exported as-is.
+    # Files and documents supply both layouts. Referenced definitions are
+    # rebuilt separately, so their local geometry must not be emitted here.
     if isinstance(source, Layout):
         return source.doc.path, source
-    if isinstance(source, Document):
-        return source.path, source.entities()
-    doc = read(source)
-    return str(source), doc.entities()
+    doc = source if isinstance(source, Document) else read(source)
+    return str(doc.path), Layout(doc, "LAYOUTS")
 
 
 def _populate_block_definitions(
@@ -3514,27 +3515,19 @@ def _populate_block_definitions(
         name for name in referenced_names if name in block_members_by_name
     }
     has_member_candidates = any(block_members_by_name.get(name) for name in selected_block_names)
-    insert_entities_by_handle: dict[int, Entity] = {}
-    if has_member_candidates:
-        if cached_entities_by_handle is not None:
-            insert_entities_by_handle = {
-                handle: entity
-                for handle, entity in cached_entities_by_handle.items()
-                if entity.dxftype in {"INSERT", "MINSERT"}
-            }
-        if include_styles:
-            insert_entities_by_handle.update(_entities_by_handle(layout, {"INSERT", "MINSERT"}))
-        else:
-            insert_entities_by_handle.update(
-                _entities_by_handle_no_styles(
-                    layout,
-                    {"INSERT", "MINSERT"},
-                )
-            )
+    # A DIMENSION inside a block also references its own display block. Its
+    # graphics can in turn reference other blocks such as arrowheads.
+    references_by_handle = {
+        handle: entity
+        for handle, entity in (cached_entities_by_handle or {}).items()
+        if entity.dxftype in _BLOCK_REFERENCE_ENTITY_TYPES
+    }
+    query_references = _entities_by_handle if include_styles else _entities_by_handle_no_styles
+    references_by_handle.update(query_references(layout, _BLOCK_REFERENCE_ENTITY_TYPES))
     selected_block_names = _collect_referenced_block_names(
         block_members_by_name,
         selected_block_names,
-        insert_entities_by_handle,
+        references_by_handle,
     )
     missing_direct_references = referenced_names - selected_block_names
     empty_direct_references = {
@@ -3550,7 +3543,7 @@ def _populate_block_definitions(
         or _has_unresolved_selected_block_targets(
             selected_block_names,
             block_members_by_name,
-            insert_entities_by_handle,
+            references_by_handle,
         )
     ):
         # Fallback to exact BLOCK<->name mapping only when the fast map cannot
@@ -3606,7 +3599,7 @@ def _populate_block_definitions(
             selected_block_names = _collect_referenced_block_names(
                 block_members_by_name,
                 selected_block_names,
-                insert_entities_by_handle,
+                references_by_handle,
             )
 
     if not selected_block_names:
@@ -3713,14 +3706,17 @@ def _populate_block_definitions(
                     _entities_by_handle_no_styles(layout, missing_owner_types)
                 )
 
+    base_points = _block_base_points(decode_path)
     block_layouts: dict[str, Any] = {}
     for block_name in sorted(selected_block_names):
-        block_layouts[block_name] = _ensure_block_layout(dxf_doc, block_name)
+        block_layouts[block_name] = _ensure_block_layout(
+            dxf_doc, block_name, base_points.get(block_name.casefold(), (0.0, 0.0, 0.0))
+        )
 
     reference_graph = _build_block_reference_graph(
         block_members_by_name,
         selected_block_names,
-        insert_entities_by_handle,
+        references_by_handle,
     )
     recursive_targets_by_block = _collect_recursive_targets(reference_graph)
 
@@ -4034,23 +4030,14 @@ def _block_prefers_open30_arrowhead(entities: list[Entity]) -> bool:
 def _build_block_reference_graph(
     block_members_by_name: dict[str, list[tuple[int, str]]],
     selected_block_names: set[str],
-    insert_entities_by_handle: dict[int, Entity],
+    references_by_handle: dict[int, Entity],
 ) -> dict[str, set[str]]:
-    graph: dict[str, set[str]] = {name: set() for name in selected_block_names}
-    for source_name in selected_block_names:
-        for handle, raw_type_name in block_members_by_name.get(source_name, []):
-            if _canonical_entity_type(raw_type_name) not in {"INSERT", "MINSERT"}:
-                continue
-            insert_entity = insert_entities_by_handle.get(int(handle))
-            if insert_entity is None:
-                continue
-            target_name = _normalize_block_name(insert_entity.dxf.get("name"))
-            if target_name is None:
-                continue
-            if target_name not in selected_block_names:
-                continue
-            graph[source_name].add(target_name)
-    return graph
+    return {
+        name: selected_block_names.intersection(
+            _member_block_targets(block_members_by_name.get(name, []), references_by_handle)
+        )
+        for name in selected_block_names
+    }
 
 
 def _graph_reaches(
@@ -4737,13 +4724,14 @@ def _entities_by_handle_impl(
 ) -> dict[int, Entity]:
     result: dict[int, Entity] = {}
 
-    # INSERT/MINSERT has a shared fast-path in Layout.query().
-    if types == {"INSERT", "MINSERT"}:
+    # Layout.query() can decode all three reference types in one pass.
+    if types == {"INSERT", "MINSERT"} or types == _BLOCK_REFERENCE_ENTITY_TYPES:
+        query = "INSERT MINSERT DIMENSION" if "DIMENSION" in types else "INSERT MINSERT"
         try:
-            entities = layout.query("INSERT MINSERT", include_styles=include_styles)
+            entities = layout.query(query, include_styles=include_styles)
         except TypeError:
             try:
-                entities = layout.query("INSERT MINSERT")
+                entities = layout.query(query)
             except Exception:
                 entities = []
         except Exception:
@@ -4812,10 +4800,25 @@ def _entities_by_handle_and_type_multi_impl(
     return result
 
 
+def _member_block_targets(
+    members: list[tuple[int, str]],
+    references_by_handle: dict[int, Entity],
+) -> Iterable[str]:
+    for handle, raw_type in members:
+        if _canonical_entity_type(raw_type) not in _BLOCK_REFERENCE_ENTITY_TYPES:
+            continue
+        entity = references_by_handle.get(handle)
+        if entity is None:
+            continue
+        name = _referenced_block_name_from_entity(entity)
+        if name is not None and not _is_layout_pseudo_block_name(name):
+            yield name
+
+
 def _collect_referenced_block_names(
     block_members_by_name: dict[str, list[tuple[int, str]]],
     referenced_names: set[str],
-    insert_entities_by_handle: dict[int, Entity],
+    references_by_handle: dict[int, Entity],
 ) -> set[str]:
     selected_block_names: set[str] = set()
     pending_names: list[str] = [
@@ -4830,17 +4833,7 @@ def _collect_referenced_block_names(
         if name in selected_block_names:
             continue
         selected_block_names.add(name)
-        for handle, raw_type_name in block_members_by_name.get(name, []):
-            if _canonical_entity_type(raw_type_name) not in {"INSERT", "MINSERT"}:
-                continue
-            insert_entity = insert_entities_by_handle.get(int(handle))
-            if insert_entity is None:
-                continue
-            nested_name = _normalize_block_name(insert_entity.dxf.get("name"))
-            if nested_name is None:
-                continue
-            if _is_layout_pseudo_block_name(nested_name):
-                continue
+        for nested_name in _member_block_targets(block_members_by_name[name], references_by_handle):
             if nested_name not in block_members_by_name:
                 continue
             if nested_name in selected_block_names or nested_name in pending_name_set:
@@ -4853,26 +4846,13 @@ def _collect_referenced_block_names(
 def _has_unresolved_selected_block_targets(
     selected_block_names: set[str],
     block_members_by_name: dict[str, list[tuple[int, str]]],
-    insert_entities_by_handle: dict[int, Entity],
+    references_by_handle: dict[int, Entity],
 ) -> bool:
-    for source_name in selected_block_names:
-        for handle, raw_type_name in block_members_by_name.get(source_name, []):
-            if _canonical_entity_type(raw_type_name) not in {"INSERT", "MINSERT"}:
-                continue
-            try:
-                insert_entity = insert_entities_by_handle.get(int(handle))
-            except Exception:
-                continue
-            if insert_entity is None:
-                continue
-            target_name = _normalize_block_name(insert_entity.dxf.get("name"))
-            if target_name is None:
-                continue
-            if _is_layout_pseudo_block_name(target_name):
-                continue
-            if target_name not in block_members_by_name:
-                return True
-    return False
+    return any(
+        target not in block_members_by_name
+        for name in selected_block_names
+        for target in _member_block_targets(block_members_by_name[name], references_by_handle)
+    )
 
 
 def _referenced_block_name_from_entity(entity: Entity) -> str | None:
@@ -5016,14 +4996,37 @@ def _cached_block_local_y_span(modelspace: Any, block_name: str) -> float | None
     return float(span)
 
 
-def _ensure_block_layout(dxf_doc: Any, name: str) -> Any:
+def _block_base_points(path: str) -> dict[str, tuple[float, float, float]]:
+    try:
+        rows = raw.decode_write_blocks(path)
+    except (OSError, ValueError, RuntimeError, TypeError, AttributeError):
+        return {}
+    # The stored names of anonymous blocks can be identical ("*U", "*D").
+    # Resolve them by BLOCK_HEADER handle just as the INSERT reader does.
+    names = _block_header_name_map(path)
+    points = {}
+    for row in rows:
+        name = _normalize_block_name(names.get(row.get("handle")) or row.get("name"))
+        if not name or _is_layout_pseudo_block_name(name):
+            continue
+        try:
+            point = _point3(row.get("base_point"))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        points.setdefault(name.casefold(), point)
+    return points
+
+
+def _ensure_block_layout(
+    dxf_doc: Any, name: str, base_point: tuple[float, float, float]
+) -> Any:
     try:
         block_layout = dxf_doc.blocks.get(name)
         if block_layout is not None:
             return block_layout
     except Exception:
         pass
-    return dxf_doc.blocks.new(name=name)
+    return dxf_doc.blocks.new(name=name, base_point=base_point)
 
 
 def _canonical_entity_type(raw_type_name: str) -> str:
@@ -6110,6 +6113,70 @@ def _add_hatch_edges(edge_path: Any, edges: Any) -> None:
             )
 
 
+def _write_dimension_record(
+    layout: Any, dxf: dict[str, Any], dxfattribs: dict[str, Any]
+) -> bool:
+    """Write the measured definition and its display as a single DXF DIMENSION."""
+    from ezdxf.lldxf import const
+
+    from ._dimension import DEFINITION_POINTS, TYPE_CODES, kind_of
+
+    if _is_placeholder_dimension_payload(dxf):
+        return False
+    kind = kind_of(dxf.get("dimtype"))
+    attrs = dict(dxfattribs)
+    for key in DEFINITION_POINTS[kind]:
+        if dxf.get(key) is None:
+            return False
+        attrs[key] = _point3(dxf[key])
+    attrs["dimtype"] = TYPE_CODES[kind] | const.DIM_BLOCK_EXCLUSIVE
+    if kind == "ordinate" and _ordinate_dim_type(attrs["defpoint2"], attrs["defpoint3"]):
+        attrs["dimtype"] |= const.DIM_ORDINATE_TYPE
+    # Bit 0 in the DWG flags denotes the default text position. DXF flags
+    # the opposite case, where the user placed the text explicitly.
+    if not (int(dxf.get("dim_flags", 1)) & 1):
+        attrs["dimtype"] |= const.DIM_USER_LOCATION_OVERRIDE
+    attrs["dimstyle"] = "Standard"
+    attrs["text"] = str(dxf.get("text") or "<>")
+    attrs["text_midpoint"] = _point3(dxf.get("text_midpoint"))
+    for key in ("attachment_point", "line_spacing_style", "line_spacing_factor"):
+        if dxf.get(key) is not None:
+            attrs[key] = dxf[key]
+    measurement = _finite_float(dxf.get("actual_measurement"), -1.0)
+    if measurement >= 0.0:
+        attrs["actual_measurement"] = measurement
+    # Omit unset rotations. In particular, ezdxf renders a missing oblique
+    # angle as perpendicular extension lines and an explicit zero as parallel.
+    for key in ("angle", "oblique_angle", "text_rotation", "horizontal_direction"):
+        angle = _finite_float(dxf.get(key), 0.0)
+        if angle:
+            attrs[key] = angle
+    if dxf.get("extrusion") is not None:
+        attrs["extrusion"] = _point3(dxf["extrusion"])
+
+    # A DXF DIMENSION can translate its saved picture, but has no INSERT
+    # scale or rotation fields. Render from the definition in those cases.
+    name = _dimension_anonymous_block_name(dxf)
+    insert, sx, sy, sz, rotation = _dimension_block_reference_transform(dxf)
+    if name and name != "*D" and (sx, sy, sz, rotation) == (1.0, 1.0, 1.0, 0.0):
+        block = layout.doc.blocks.get(name)
+        if block and block is not layout:
+            attrs["geometry"] = name
+            if dxf.get("insert") is not None:
+                attrs["insert"] = insert
+
+    dim = layout.new_entity("DIMENSION", dxfattribs=attrs)
+    if "geometry" not in attrs:
+        try:
+            dim.render()
+        except Exception:
+            # Let the entity writer count the failure after undoing the
+            # partially created DIMENSION.
+            layout.delete_entity(dim)
+            raise
+    return True
+
+
 def _write_dimension_native(
     modelspace: Any,
     dxf: dict[str, Any],
@@ -6120,6 +6187,11 @@ def _write_dimension_native(
     dimension_context: _DimensionWriteContext | None = None,
 ) -> bool:
     normalized_dim_block_policy = _normalize_dim_block_policy(dim_block_policy)
+    if normalized_dim_block_policy == "native":
+        if not _write_dimension_record(modelspace, dxf, dxfattribs):
+            return False
+        _remember_written_dimension_block_reference(dimension_context, dxf)
+        return True
 
     def _finalize_and_track(dim: Any) -> bool:
         written = _finalize_dimension(
@@ -6783,8 +6855,9 @@ def _cached_block_insert_safety_info(
                 continue
 
     if math.isfinite(min_x) and math.isfinite(min_y):
-        center_x = (min_x + max_x) * 0.5
-        center_y = (min_y + max_y) * 0.5
+        base = block.block.dxf.base_point
+        center_x = (min_x + max_x) * 0.5 - base.x
+        center_y = (min_y + max_y) * 0.5 - base.y
         local_center_abs = max(abs(center_x), abs(center_y))
 
     info = (is_empty, has_nested_dim_insert, local_center_abs)
@@ -6870,8 +6943,9 @@ def _cached_block_layout_metrics(
 
     local_center_abs = None
     if math.isfinite(min_x) and math.isfinite(min_y):
-        center_x = (min_x + max_x) * 0.5
-        center_y = (min_y + max_y) * 0.5
+        base = block.block.dxf.base_point
+        center_x = (min_x + max_x) * 0.5 - base.x
+        center_y = (min_y + max_y) * 0.5 - base.y
         local_center_abs = max(abs(center_x), abs(center_y))
 
     metrics = (len(entities), nested_insert_count, local_center_abs)
@@ -7224,17 +7298,17 @@ def _is_placeholder_anonymous_dimension_insert(
     if not block_name.upper().startswith("*D"):
         return False
     near_zero = 1.0e-9
-    if (
+    return (
         abs(insert[0]) <= near_zero
         and abs(insert[1]) <= near_zero
-        and abs(insert[2]) <= near_zero
+        # The reader reconstructs Z from the dimension's elevation. Small
+        # rounding residuals there do not indicate a translated *D block.
+        and abs(insert[2]) <= 1.0e-6
         and abs(xscale - 1.0) <= near_zero
         and abs(yscale - 1.0) <= near_zero
         and abs(zscale - 1.0) <= near_zero
         and abs(rotation) <= near_zero
-    ):
-        return True
-    return False
+    )
 
 
 def _normalize_layout_pseudo_insert_transform(

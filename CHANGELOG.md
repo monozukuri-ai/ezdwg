@@ -4,6 +4,15 @@
 
 ### DXF conversion
 
+- DXF blocks keep their DWG base points, including under nested, rotated
+  and scaled inserts.
+- File and document exports combine model and paper space without copying
+  block members into model space at local coordinates. Pass `doc.entities()`
+  to include those copies as in earlier versions.
+- Elevation noise up to `1e-6` drawing units no longer changes the choice
+  between a DIMENSION and its display block for an otherwise zero offset.
+  Use `dim_block_policy="native"` or `--native-dimensions` to require
+  DIMENSION entities and count failed conversions as skips.
 - Long formatted MTEXT and external IMAGE references now survive DWG to DXF
   conversion. IMAGE output targets DXF R2000 and later.
 - Layout ownership heuristics that could discard block references and text now

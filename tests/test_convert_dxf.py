@@ -179,8 +179,11 @@ def test_to_dxf_keeps_circle_extrusion_in_modelspace_and_blocks(
     ezdwg.clear_decode_caches()
     output = tmp_path / "circle_extrusion.dxf"
     try:
+        # All circles in this file belong to blocks. Request their local
+        # geometry explicitly to exercise both model-space and block writers.
+        source = ezdwg.read(str(SAMPLES / "acadsharp" / "BLOCKPOINTPARAMETER.dwg"))
         ezdwg.to_dxf(
-            str(SAMPLES / "acadsharp" / "BLOCKPOINTPARAMETER.dwg"),
+            source.entities(),
             str(output),
             preserve_colors=preserve_colors,
         )

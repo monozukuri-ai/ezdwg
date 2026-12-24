@@ -188,7 +188,7 @@ def _build_parser() -> argparse.ArgumentParser:
     convert_parser.add_argument(
         "--native-dimensions",
         action="store_true",
-        help="Keep DIMENSION entities instead of exploding them to primitive geometry (default).",
+        help="Require DXF DIMENSION entities and report unconvertible dimensions as skipped.",
     )
     convert_parser.add_argument(
         "--explode-dimensions",
@@ -202,12 +202,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     convert_parser.add_argument(
         "--dim-block-policy",
-        choices=("smart", "legacy"),
+        choices=("smart", "legacy", "native"),
         default="smart",
         help=(
             "Policy for anonymous dimension block (*D...) INSERT handling: "
             "smart (default) suppresses only references confirmed as duplicates by successful "
-            "DIMENSION conversion, legacy restores geometric suppression heuristics."
+            "DIMENSION conversion, legacy restores geometric suppression heuristics, "
+            "and native requires DIMENSION output."
         ),
     )
 
@@ -604,7 +605,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             filter_layout_entities=bool(args.filter_layout_entities),
             explode_dimensions=explode_dimensions,
             flatten_inserts=bool(args.flatten_inserts),
-            dim_block_policy=str(args.dim_block_policy),
+            dim_block_policy="native" if args.native_dimensions else str(args.dim_block_policy),
         )
     if args.command == "write":
         return _run_write(

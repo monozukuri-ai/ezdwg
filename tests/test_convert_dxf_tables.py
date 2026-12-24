@@ -102,13 +102,18 @@ def test_style_values_and_flags(tmp_path, monkeypatch):
     assert style.dxf.bigfont == "bigfont.shx"
 
 
-def test_text_entities_reference_decoded_style(tmp_path):
+@pytest.mark.parametrize("all_entities", [False, True])
+def test_text_entities_reference_decoded_style(tmp_path, all_entities):
     rows = _style_tables.text_style_rows(str(AC1015))
+    drawing = ezdwg.read(str(AC1015))
+    selection = drawing.entities() if all_entities else drawing.modelspace()
     expected = Counter(
         (e.dxftype, rows[e.dxf["style_handle"]]["name"])
-        for e in ezdwg.read(str(AC1015)).entities().query("TEXT MTEXT")
+        for e in selection.query("TEXT MTEXT")
     )
-    doc = _convert(tmp_path, AC1015, types="TEXT MTEXT")
+    output = tmp_path / "text.dxf"
+    ezdwg.to_dxf(drawing.entities() if all_entities else drawing, str(output), types="TEXT MTEXT")
+    doc = ezdxf.readfile(output)
     actual = Counter((e.dxftype(), e.dxf.style) for e in doc.modelspace().query("TEXT MTEXT"))
     assert actual == expected and {name for _, name in actual} - {"Standard"}
 
@@ -348,14 +353,18 @@ def test_layer_linetypes(tmp_path, source):
     assert len(checked) > 1
 
 
-def test_entity_linetypes_and_scale(tmp_path):
+@pytest.mark.parametrize("all_entities", [False, True])
+def test_entity_linetypes_and_scale(tmp_path, all_entities):
     entity_map = document_module._entity_linetype_map(str(AC1015))
-    source = ezdwg.read(str(AC1015)).entities().query()
+    drawing = ezdwg.read(str(AC1015))
+    selection = drawing.entities() if all_entities else drawing.modelspace()
     expected = Counter(
-        entity_map[e.handle][0] for e in source if entity_map[e.handle][0] != "BYLAYER"
+        entity_map[e.handle][0] for e in selection.query() if entity_map[e.handle][0] != "BYLAYER"
     )
     assert expected["ACAD_ISO02W100"] == 8 and expected["GAS_LINE"] == 1
-    doc = _convert(tmp_path, AC1015)
+    output = tmp_path / "linetypes.dxf"
+    ezdwg.to_dxf(drawing.entities() if all_entities else drawing, str(output))
+    doc = ezdxf.readfile(output)
     actual = Counter(_linetype_key(e)[0] for e in doc.modelspace())
     del actual["BYLAYER"]
     assert actual == expected

@@ -4,7 +4,7 @@ import math
 from typing import Any
 
 _MAX_COORD_ABS = 1.0e12
-_DIM_BLOCK_POLICIES = {"smart", "legacy"}
+_DIM_BLOCK_POLICIES = {"smart", "legacy", "native"}
 
 
 def _to_valid_aci(value: Any) -> int | None:
