@@ -111,8 +111,12 @@ ezdwg.to_dxf(
     dxf_version: str = "R2010",
     strict: bool = False,
     include_unsupported: bool = False,
+    preserve_colors: bool = True,
     modelspace_only: bool = False,
     filter_layout_entities: bool = False,
+    explode_dimensions: bool = True,
+    flatten_inserts: bool = False,
+    dim_block_policy: str = "smart",
 ) -> ConvertResult
 ```
 
@@ -128,13 +132,18 @@ Convert a DWG file to DXF format.
 | `dxf_version` | `str` | `"R2010"` | DXF version string |
 | `strict` | `bool` | `False` | Fail on skipped entities |
 | `include_unsupported` | `bool` | `False` | Include unsupported entity headers in totals, skipped counts and strict checks |
+| `preserve_colors` | `bool` | `True` | Resolve DWG entity colors |
 | `modelspace_only` | `bool` | `False` | Limit the source selection to the read API's model-space membership |
 | `filter_layout_entities` | `bool` | `False` | Apply the legacy ownership heuristics for suppressing suspected duplicate layout geometry. Removed entities count as skipped. |
+| `explode_dimensions` | `bool` | `True` | Explode generated dimensions into geometry. Set to `False` to keep generated dimensions. Both settings allow block and text fallbacks under the default policy. |
+| `flatten_inserts` | `bool` | `False` | Expand model-space block references into their transformed geometry |
+| `dim_block_policy` | `str` | `"smart"` | Use `"smart"` for duplicate detection, `"legacy"` for the older heuristics, or `"native"` to require DIMENSION output even when `explode_dimensions=True`. |
 
-A file or document supplies entities from all source spaces and block definitions. The
-converter writes the selection into DXF model space and rebuilds referenced blocks.
-Pass `doc.paperspace()` to export just the paper-space selection. The output uses
-a single model space for the selected content.
+A file or document supplies model-space and paper-space entities. The converter
+writes both selections into one DXF model space. It rebuilds referenced blocks
+with their DWG base points and keeps their members inside the definitions.
+Pass `doc.paperspace()` to export just paper space. To also export block members
+at their local coordinates, pass `doc.entities()` explicitly.
 
 MTEXT keeps long formatted notes. IMAGE references in DXF R2000 and newer
 retain their external file paths, pixel placement and clipping boundaries.

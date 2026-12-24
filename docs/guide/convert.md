@@ -34,6 +34,41 @@ result = msp.export_dxf("output.dxf")
 
 ## Options
 
+### Source layouts and blocks
+
+For a file path or a document, the converter writes the model-space and
+paper-space entities into one DXF model space. Referenced blocks keep their
+base points, nested references and member coordinates. Only the references
+place their geometry in the drawing.
+
+Use `modelspace_only=True` to omit paper-space content. To inspect the original
+local coordinates of block members alongside the layout entities, request
+the previous all-entities selection explicitly.
+
+```python
+doc = ezdwg.read("input.dwg")
+doc.entities().export_dxf("all_entities.dxf")
+```
+
+### Dimension output
+
+The default `"smart"` policy can use a reference to a stored dimension block
+or fall back to text. In Python, `explode_dimensions=False` keeps generated
+dimensions intact while allowing those fallbacks.
+
+If downstream tools need to identify every converted dimension by its entity
+type, select `"native"`. This takes precedence over `explode_dimensions`.
+
+```python
+result = ezdwg.to_dxf("input.dwg", "output.dxf", dim_block_policy="native")
+print(result.skipped_by_type.get("DIMENSION", 0))
+```
+
+The converter reuses compatible dimension graphics or renders a new display
+block with the Standard dimension style. A selected dimension that cannot be
+written as a DIMENSION counts as skipped. Use `strict=True` to fail the export
+on any skip.
+
 ### Filtering by Entity Type
 
 ```python
@@ -94,8 +129,8 @@ INSERT, MINSERT, DIMENSION
 ## Limitations
 
 - Conversion is best-effort — some entities may be skipped if they cannot be represented in DXF.
-- Block definitions referenced by INSERT entities are reconstructed from the DWG source.
-- DIMENSION entities use native ezdxf dimension builders with a text fallback for unsupported subtypes.
+- Separate source paper layouts are combined in DXF model space.
+- Regenerated dimension graphics can differ from the source dimension style.
 - Kept: the linetype table (complex linetypes with text and shape elements included), layer and entity linetypes and linetype scale, the text style table (font files and TrueType font data), text style names on TEXT, MTEXT, ATTRIB and ATTDEF, HATCH pattern angle, scale and definition, HATCH boundaries as stored (line, arc, ellipse and spline edges, polylines with bulges), the extrusion of LINE, POINT, ARC, CIRCLE, ELLIPSE, LWPOLYLINE, 2D POLYLINE, SOLID, TRACE, TEXT, ATTRIB, ATTDEF, INSERT and HATCH, the layer state (off, frozen, locked, not plotted), `$LTSCALE`, and with `modelspace_only=True` and no `types` filter the drawing extents. These do not depend on `preserve_colors`.
 - Not kept: the text style of the dimension text fallback, HATCH pattern type and style, paper-space extents, and complex linetypes in R12 output (written as plain dashes). In R12 output, names outside the R12 code page are written escaped.
 - Records with unusable names or values are skipped. References to them fall back to the default.

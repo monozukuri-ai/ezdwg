@@ -100,6 +100,10 @@ Convert a DWG file to DXF:
 ezdwg convert input.dwg output.dxf
 ```
 
+By default, the converter combines model-space and paper-space entities in
+DXF model space. Block members stay in their definitions. The CLI keeps
+generated dimensions intact and allows block or text fallbacks.
+
 ### Options
 
 | Option | Description |
@@ -110,6 +114,10 @@ ezdwg convert input.dwg output.dxf
 | `--include-unsupported` | Include unsupported entity headers in skipped counts and strict checks |
 | `--modelspace-only` | Select the source model space |
 | `--filter-layout-entities` | Apply legacy layout ownership heuristics and count the entities they suppress as skipped |
+| `--native-dimensions` | Require DIMENSION output and report unconvertible dimensions as skipped |
+| `--explode-dimensions` | Explode generated dimensions into primitive geometry |
+| `--dim-block-policy` | Choose `smart` (default), `legacy` or `native`. The `native` policy is equivalent to `--native-dimensions` and takes precedence over `--explode-dimensions`. |
+| `--flatten-inserts` | Expand model-space block references at their placed coordinates |
 
 By default, `unqueried[TYPE]` shows how many entity headers the writable-type
 selection excluded. With `--include-unsupported`, look for these in `skipped[TYPE]`.
@@ -122,6 +130,9 @@ ezdwg convert input.dwg output.dxf --types "ARC LINE"
 
 # Specify DXF version
 ezdwg convert input.dwg output.dxf --dxf-version R2018
+
+# Keep model-space dimensions as DIMENSION entities
+ezdwg convert input.dwg output.dxf --modelspace-only --native-dimensions
 
 # Strict mode
 ezdwg convert input.dwg output.dxf --strict

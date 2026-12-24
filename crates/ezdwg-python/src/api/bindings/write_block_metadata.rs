@@ -21,7 +21,9 @@ pub fn decode_write_blocks(py: Python<'_>, path: &str) -> PyResult<Vec<PyObject>
     let dynamic = &shared.dynamic_types;
     let index = &shared.index;
     let mut rows = Vec::new();
-    for obj in &index.objects {
+    for obj in decoder.matching_objects(index, best, |code| {
+        matches_type_name(code, 0x31, "BLOCK_HEADER", dynamic)
+    }) {
         let Some((record, header)) = parse_record_and_header(&decoder, obj.offset, best)? else {
             continue;
         };
